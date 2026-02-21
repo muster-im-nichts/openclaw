@@ -325,6 +325,10 @@ export const dispatchTelegramMessage = async ({
     answer: false,
     reasoning: false,
   };
+  const deliveredNonErrorFinal: Record<LaneName, boolean> = {
+    answer: false,
+    reasoning: false,
+  };
   const clearGroupHistory = () => {
     if (isGroup && historyKey) {
       clearHistoryEntriesIfEnabled({ historyMap: groupHistories, historyKey, limit: historyLimit });
@@ -482,6 +486,9 @@ export const dispatchTelegramMessage = async ({
               `telegram: archived answer preview cleanup failed (${archivedPreview.messageId}): ${String(err)}`,
             );
           }
+          if (!payload.isError) {
+            deliveredNonErrorFinal[laneName] = true;
+          }
           const delivered = await sendPayload(applyTextToPayload(payload, text));
           return delivered ? "sent" : "skipped";
         }
@@ -507,6 +514,9 @@ export const dispatchTelegramMessage = async ({
         );
       }
       await lane.stream?.stop();
+      if (!payload.isError) {
+        deliveredNonErrorFinal[laneName] = true;
+      }
       const delivered = await sendPayload(applyTextToPayload(payload, text));
       return delivered ? "sent" : "skipped";
     }
@@ -569,6 +579,10 @@ export const dispatchTelegramMessage = async ({
             });
             reasoningStepState.resetForNextStep();
           };
+
+          if (payload.isError && answerLane.stream) {
+            await flushDraftLane(answerLane);
+          }
 
           for (const segment of segments) {
             if (
@@ -712,7 +726,9 @@ export const dispatchTelegramMessage = async ({
       if (!stream) {
         continue;
       }
-      const shouldClear = !finalizedPreviewByLane[laneState.laneName];
+      const shouldClear =
+        !finalizedPreviewByLane[laneState.laneName] &&
+        (deliveredNonErrorFinal[laneState.laneName] || !laneState.lane.hasStreamedMessage);
       const existing = streamCleanupStates.get(stream);
       if (!existing) {
         streamCleanupStates.set(stream, { shouldClear });
